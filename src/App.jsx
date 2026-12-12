@@ -4,6 +4,7 @@ import Lobby from './components/Lobby';
 import GameTable from './components/GameTable';
 import RulesModal from './components/RulesModal';
 import RoundSummaryModal from './components/RoundSummaryModal';
+import TableMusic from './components/MusicPlayerModal';
 import {
   isMuted,
   playCabo,
@@ -37,6 +38,7 @@ export default function App() {
   const [roomState, setRoomState] = useState(null);
   const [error, setError] = useState('');
   const [showRules, setShowRules] = useState(false);
+  const [showMusic, setShowMusic] = useState(false);
   const [chatMessages, setChatMessages] = useState([]);
   const [muted, setMutedState] = useState(() => isMuted());
 
@@ -48,14 +50,14 @@ export default function App() {
   }, [playerName]);
 
   useEffect(() => {
-    const socket = io({
+    const serverUrl = import.meta.env.VITE_SERVER_URL || undefined;
+    const socket = io(serverUrl, {
       transports: ['websocket', 'polling'],
     });
     socketRef.current = socket;
 
     socket.on('connect', () => {
       setConnected(true);
-      // Rejoin active room on reconnect if we were in one
       const savedRoom = sessionStorage.getItem('cabo_active_room');
       const savedName = localStorage.getItem('cabo_player_name') || 'Player';
       if (savedRoom) {
@@ -79,7 +81,6 @@ export default function App() {
       setError('');
       sessionStorage.setItem('cabo_active_room', nextState.code);
 
-      // Audio cues
       const prev = prevStateRef.current;
       if (prev) {
         if (
@@ -99,6 +100,10 @@ export default function App() {
       }
       prevStateRef.current = nextState;
       setRoomState(nextState);
+    });
+
+    socket.on('room:music', (music) => {
+      setRoomState((prev) => (prev ? { ...prev, music } : prev));
     });
 
     socket.on('room:chat_msg', (msg) => {
@@ -140,6 +145,7 @@ export default function App() {
     emitAck('room:leave');
     setRoomState(null);
     setChatMessages([]);
+    setShowMusic(false);
     prevStateRef.current = null;
   };
 
@@ -150,6 +156,8 @@ export default function App() {
   };
 
   const showLobby = !roomState || roomState.phase === 'lobby';
+  const canControlMusic =
+    !!roomState && (roomState.settings?.anyoneCanDj !== false || roomState.hostId === roomState.viewerId);
 
   return (
     <>
@@ -169,6 +177,7 @@ export default function App() {
           onUpdateSettings={(settings) => emitAck('room:settings', { settings })}
           onStartGame={() => emitAck('game:start')}
           onOpenRules={() => setShowRules(true)}
+          onOpenMusic={() => setShowMusic(true)}
         />
       ) : (
         <GameTable
@@ -177,6 +186,7 @@ export default function App() {
           muted={muted}
           onToggleMute={toggleMute}
           onOpenRules={() => setShowRules(true)}
+          onOpenMusic={() => setShowMusic(true)}
           onLeave={handleLeaveRoom}
           onInitialPeek={(cardIndex) => emitAck('game:initial_peek', { cardIndex })}
           onFinishInitialPeek={() => emitAck('game:finish_initial_peek')}
@@ -184,6 +194,7 @@ export default function App() {
           onDrawDiscardSwap={(handIndex) => emitAck('game:draw_discard_swap', { handIndex })}
           onDiscardDrawn={() => emitAck('game:discard_drawn')}
           onSwapDrawn={(handIndices) => emitAck('game:swap_drawn', { handIndices })}
+          onThrowMatch={(cardId) => emitAck('game:throw_match', { cardId })}
           onResolvePeek={(handIndex) => emitAck('game:resolve_peek', { handIndex })}
           onResolveSpy={(targetPlayerId, targetIndex) =>
             emitAck('game:resolve_spy', { targetPlayerId, targetIndex })
@@ -203,6 +214,17 @@ export default function App() {
           onReadyNextRound={() => emitAck('game:ready_next_round')}
           onPlayAgain={() => emitAck('game:play_again')}
           onLeave={handleLeaveRoom}
+        />
+      )}
+
+      {roomState && (
+        <TableMusic
+          music={roomState.music}
+          canControl={canControlMusic}
+          isOpen={showMusic}
+          onClose={() => setShowMusic(false)}
+          onSetMusic={(url, title) => emitAck('music:set', { url, title })}
+          onControlMusic={(action, positionSec) => emitAck('music:control', { action, positionSec })}
         />
       )}
 

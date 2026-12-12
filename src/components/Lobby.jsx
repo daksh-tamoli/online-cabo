@@ -6,6 +6,7 @@ import {
   Crown,
   HelpCircle,
   LogOut,
+  Music2,
   Play,
   Plus,
   Settings,
@@ -29,6 +30,7 @@ export default function Lobby({
   onUpdateSettings,
   onStartGame,
   onOpenRules,
+  onOpenMusic,
 }) {
   const [joinCode, setJoinCode] = useState(initialCode || '');
   const [copied, setCopied] = useState(false);
@@ -50,44 +52,43 @@ export default function Lobby({
           flexDirection: 'column',
           alignItems: 'center',
           justifyContent: 'center',
-          padding: '32px 16px',
+          padding: '24px 14px',
         }}
       >
         <div
           className="animate-in"
           style={{
             width: '100%',
-            maxWidth: 480,
-            background: 'rgba(8, 28, 22, 0.85)',
+            maxWidth: 460,
+            background: 'rgba(8, 28, 22, 0.86)',
             backdropFilter: 'blur(12px)',
             border: '1px solid rgba(246, 196, 83, 0.35)',
             borderRadius: 24,
-            padding: 28,
+            padding: 24,
             boxShadow: '0 24px 64px rgba(0, 0, 0, 0.5)',
           }}
         >
-          {/* Fanned mini cards */}
-          <div style={{ display: 'flex', justifyContent: 'center', gap: 8, marginBottom: 16 }}>
+          <div style={{ display: 'flex', justifyContent: 'center', gap: 8, marginBottom: 14 }}>
             <div style={{ transform: 'rotate(-8deg) translateY(4px)' }}>
-              <CaboCard value={0} revealed size="xs" />
+              <CaboCard rank="A" suit="♠" revealed size="xs" />
             </div>
             <div style={{ transform: 'rotate(-2deg)' }}>
-              <CaboCard value={7} revealed size="xs" />
+              <CaboCard rank="7" suit="♥" revealed size="xs" />
             </div>
             <div style={{ transform: 'rotate(3deg)' }}>
-              <CaboCard value={10} revealed size="xs" />
+              <CaboCard rank="10" suit="♦" revealed size="xs" />
             </div>
             <div style={{ transform: 'rotate(9deg) translateY(4px)' }}>
-              <CaboCard value={12} revealed size="xs" />
+              <CaboCard rank="K" suit="♥" revealed size="xs" />
             </div>
           </div>
 
-          <div style={{ textAlign: 'center', marginBottom: 22 }}>
+          <div style={{ textAlign: 'center', marginBottom: 20 }}>
             <h1
               className="font-display"
               style={{
                 margin: 0,
-                fontSize: 44,
+                fontSize: 42,
                 letterSpacing: '0.08em',
                 color: '#f6c453',
                 lineHeight: 1.05,
@@ -95,12 +96,12 @@ export default function Lobby({
             >
               CABO
             </h1>
-            <p style={{ margin: '6px 0 0', fontSize: 14, color: '#a7f3d0' }}>
-              Memory, bluffing &amp; deduction — online multiplayer for 2–4 players
+            <p style={{ margin: '6px 0 0', fontSize: 13.5, color: '#a7f3d0' }}>
+              Online multiplayer for 2–6 players · Real 52-card deck
             </p>
           </div>
 
-          <div style={{ display: 'grid', gap: 14 }}>
+          <div style={{ display: 'grid', gap: 12 }}>
             <div>
               <label style={labelStyle}>Your Display Name</label>
               <input
@@ -140,9 +141,9 @@ export default function Lobby({
               <Plus size={18} /> Create Online Table
             </button>
 
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10, margin: '4px 0' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, margin: '2px 0' }}>
               <div style={{ flex: 1, height: 1, background: 'rgba(255,255,255,0.12)' }} />
-              <span style={{ fontSize: 12, color: '#94a3b8', fontWeight: 700 }}>OR JOIN WITH CODE</span>
+              <span style={{ fontSize: 11.5, color: '#94a3b8', fontWeight: 700 }}>OR JOIN WITH CODE</span>
               <div style={{ flex: 1, height: 1, background: 'rgba(255,255,255,0.12)' }} />
             </div>
 
@@ -184,7 +185,7 @@ export default function Lobby({
 
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 4 }}>
               <span style={{ fontSize: 12, color: connected ? '#34d399' : '#fbbf24', fontWeight: 600 }}>
-                {connected ? '● Server Connected' : '○ Connecting to server...'}
+                {connected ? '● Server Connected' : '○ Connecting...'}
               </span>
               <button
                 type="button"
@@ -209,7 +210,6 @@ export default function Lobby({
     );
   }
 
-  // Waiting Room inside a created/joined room
   const isHost = roomState.hostId === roomState.viewerId;
   const { settings } = roomState;
   const canStart = isHost && roomState.players.length >= 2;
@@ -223,30 +223,29 @@ export default function Lobby({
         flexDirection: 'column',
         alignItems: 'center',
         justifyContent: 'center',
-        padding: '28px 16px',
+        padding: '20px 12px',
       }}
     >
       <div
         className="animate-in"
         style={{
           width: '100%',
-          maxWidth: 680,
+          maxWidth: 720,
           background: 'rgba(8, 28, 22, 0.88)',
           backdropFilter: 'blur(12px)',
           border: '1px solid rgba(246, 196, 83, 0.35)',
-          borderRadius: 24,
-          padding: 26,
+          borderRadius: 22,
+          padding: 20,
           boxShadow: '0 24px 64px rgba(0, 0, 0, 0.5)',
         }}
       >
-        {/* Header */}
-        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginBottom: 20 }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginBottom: 16 }}>
           <div>
-            <div style={{ fontSize: 12, color: '#a7f3d0', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.08em' }}>
+            <div style={{ fontSize: 11.5, color: '#a7f3d0', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.08em' }}>
               Table Lobby
             </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 2 }}>
-              <span className="font-display" style={{ fontSize: 30, fontWeight: 900, color: '#f6c453', letterSpacing: '0.12em' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 2, flexWrap: 'wrap' }}>
+              <span className="font-display" style={{ fontSize: 28, fontWeight: 900, color: '#f6c453', letterSpacing: '0.12em' }}>
                 {roomState.code}
               </span>
               <button
@@ -256,26 +255,29 @@ export default function Lobby({
                   border: '1px solid rgba(255,255,255,0.16)',
                   color: copied ? '#6ee7b7' : '#f8fafc',
                   borderRadius: 10,
-                  padding: '6px 12px',
-                  fontSize: 12.5,
+                  padding: '6px 11px',
+                  fontSize: 12,
                   fontWeight: 700,
                   display: 'inline-flex',
                   alignItems: 'center',
-                  gap: 6,
+                  gap: 5,
                 }}
               >
                 {copied ? <Check size={14} /> : <Copy size={14} />}
-                {copied ? 'Invite Link Copied!' : 'Copy Invite Link'}
+                {copied ? 'Copied!' : 'Copy Invite'}
               </button>
             </div>
           </div>
 
-          <div style={{ display: 'flex', gap: 8 }}>
+          <div style={{ display: 'flex', gap: 7, flexWrap: 'wrap' }}>
+            <button onClick={onOpenMusic} style={ghostBtnStyle}>
+              <Music2 size={15} color={roomState.music?.isPlaying ? '#34d399' : '#f6c453'} /> Music
+            </button>
             <button onClick={onOpenRules} style={ghostBtnStyle}>
-              <HelpCircle size={16} /> Rules
+              <HelpCircle size={15} /> Rules
             </button>
             <button onClick={onLeaveRoom} style={ghostBtnStyle}>
-              <LogOut size={16} /> Leave
+              <LogOut size={15} /> Leave
             </button>
           </div>
         </div>
@@ -283,25 +285,25 @@ export default function Lobby({
         {error && (
           <div
             style={{
-              marginBottom: 14,
+              marginBottom: 12,
               background: 'rgba(220, 38, 38, 0.2)',
               border: '1px solid rgba(248, 113, 113, 0.4)',
               color: '#fecaca',
-              padding: '10px 12px',
+              padding: '9px 12px',
               borderRadius: 12,
-              fontSize: 13.5,
+              fontSize: 13,
             }}
           >
             {error}
           </div>
         )}
 
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 18 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 14 }}>
           {/* Players List */}
           <div style={panelStyle}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 800, color: '#f6c453', fontSize: 14 }}>
-                <Users size={16} /> Players ({roomState.players.length}/{settings.maxPlayers})
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 800, color: '#f6c453', fontSize: 13.5 }}>
+                <Users size={15} /> Players ({roomState.players.length}/{settings.maxPlayers})
               </span>
               {canAddBot && (
                 <button
@@ -311,7 +313,7 @@ export default function Lobby({
                     border: '1px solid rgba(52, 211, 153, 0.35)',
                     color: '#6ee7b7',
                     borderRadius: 8,
-                    padding: '4px 10px',
+                    padding: '4px 9px',
                     fontSize: 12,
                     fontWeight: 700,
                     display: 'inline-flex',
@@ -324,7 +326,7 @@ export default function Lobby({
               )}
             </div>
 
-            <div style={{ display: 'grid', gap: 8 }}>
+            <div style={{ display: 'grid', gap: 7, maxHeight: 260, overflowY: 'auto' }}>
               {roomState.players.map((p) => (
                 <div
                   key={p.id}
@@ -333,20 +335,20 @@ export default function Lobby({
                     alignItems: 'center',
                     justifyContent: 'space-between',
                     background: 'rgba(255,255,255,0.06)',
-                    padding: '10px 12px',
-                    borderRadius: 12,
+                    padding: '8px 11px',
+                    borderRadius: 11,
                     border: p.id === roomState.viewerId ? '1px solid rgba(246,196,83,0.4)' : '1px solid transparent',
                   }}
                 >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                    {p.isBot ? <Bot size={16} color="#6ee7b7" /> : <Crown size={15} color={p.id === roomState.hostId ? '#f6c453' : 'transparent'} />}
-                    <span style={{ fontWeight: 700, fontSize: 14 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
+                    {p.isBot ? <Bot size={15} color="#6ee7b7" /> : <Crown size={14} color={p.id === roomState.hostId ? '#f6c453' : 'transparent'} />}
+                    <span style={{ fontWeight: 700, fontSize: 13.5 }}>
                       {p.name} {p.id === roomState.viewerId ? '(You)' : ''}
                     </span>
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                     {p.id === roomState.hostId && (
-                      <span style={{ fontSize: 11, fontWeight: 800, color: '#f6c453', background: 'rgba(246,196,83,0.14)', padding: '2px 7px', borderRadius: 99 }}>
+                      <span style={{ fontSize: 10.5, fontWeight: 800, color: '#f6c453', background: 'rgba(246,196,83,0.14)', padding: '2px 6px', borderRadius: 99 }}>
                         HOST
                       </span>
                     )}
@@ -358,11 +360,11 @@ export default function Lobby({
                           background: 'transparent',
                           border: 'none',
                           color: '#fca5a5',
-                          padding: 4,
+                          padding: 3,
                           display: 'flex',
                         }}
                       >
-                        <Trash2 size={15} />
+                        <Trash2 size={14} />
                       </button>
                     )}
                   </div>
@@ -373,15 +375,15 @@ export default function Lobby({
                 <div
                   key={`empty_${i}`}
                   style={{
-                    padding: '10px 12px',
-                    borderRadius: 12,
-                    border: '1px dashed rgba(255,255,255,0.14)',
+                    padding: '8px 11px',
+                    borderRadius: 11,
+                    border: '1px dashed rgba(255,255,255,0.13)',
                     color: 'rgba(255,255,255,0.35)',
-                    fontSize: 13,
+                    fontSize: 12.5,
                     fontWeight: 600,
                   }}
                 >
-                  Open Seat — share invite link or add a bot
+                  Open Seat
                 </div>
               ))}
             </div>
@@ -389,11 +391,11 @@ export default function Lobby({
 
           {/* House Rules / Settings */}
           <div style={panelStyle}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 800, color: '#f6c453', fontSize: 14, marginBottom: 12 }}>
-              <Settings size={16} /> Match Rules {isHost ? '' : '(Host sets)'}
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 800, color: '#f6c453', fontSize: 13.5, marginBottom: 10 }}>
+              <Settings size={15} /> Match Rules {isHost ? '' : '(Host sets)'}
             </div>
 
-            <div style={{ display: 'grid', gap: 12, fontSize: 13.5 }}>
+            <div style={{ display: 'grid', gap: 11, fontSize: 13 }}>
               <div style={settingRow}>
                 <span>Max Players</span>
                 <select
@@ -402,7 +404,7 @@ export default function Lobby({
                   onChange={(e) => onUpdateSettings({ ...settings, maxPlayers: Number(e.target.value) })}
                   style={selectStyle}
                 >
-                  {[2, 3, 4].map((n) => (
+                  {[2, 3, 4, 5, 6].map((n) => (
                     <option key={n} value={n} disabled={n < roomState.players.length}>
                       {n} Players
                     </option>
@@ -447,7 +449,7 @@ export default function Lobby({
               </label>
 
               <label style={{ ...settingRow, cursor: isHost ? 'pointer' : 'default' }}>
-                <span>Kamikaze (two 12s + two 13s)</span>
+                <span>Kamikaze (two Qs + two Black Ks)</span>
                 <input
                   type="checkbox"
                   disabled={!isHost}
@@ -455,13 +457,23 @@ export default function Lobby({
                   onChange={(e) => onUpdateSettings({ ...settings, kamikazeEnabled: e.target.checked })}
                 />
               </label>
+
+              <label style={{ ...settingRow, cursor: isHost ? 'pointer' : 'default' }}>
+                <span>Anyone can DJ table music</span>
+                <input
+                  type="checkbox"
+                  disabled={!isHost}
+                  checked={settings.anyoneCanDj !== false}
+                  onChange={(e) => onUpdateSettings({ ...settings, anyoneCanDj: e.target.checked })}
+                />
+              </label>
             </div>
           </div>
         </div>
 
-        <div style={{ marginTop: 22, display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: 12 }}>
+        <div style={{ marginTop: 18, display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: 12 }}>
           {!isHost ? (
-            <span style={{ color: '#a7f3d0', fontSize: 14, fontWeight: 600 }}>
+            <span style={{ color: '#a7f3d0', fontSize: 13.5, fontWeight: 600 }}>
               Waiting for host to start the game...
             </span>
           ) : (
@@ -484,20 +496,20 @@ export default function Lobby({
 
 const labelStyle = {
   display: 'block',
-  fontSize: 12.5,
+  fontSize: 12,
   fontWeight: 700,
   color: '#a7f3d0',
-  marginBottom: 6,
+  marginBottom: 5,
 };
 
 const inputStyle = {
   width: '100%',
-  padding: '12px 14px',
+  padding: '11px 13px',
   borderRadius: 12,
   border: '1px solid rgba(255, 255, 255, 0.16)',
   background: 'rgba(0, 0, 0, 0.35)',
   color: '#f8fafc',
-  fontSize: 15,
+  fontSize: 14.5,
   outline: 'none',
 };
 
@@ -510,9 +522,9 @@ const primaryBtnStyle = {
   color: '#111827',
   border: 'none',
   borderRadius: 12,
-  padding: '13px 20px',
+  padding: '12px 18px',
   fontWeight: 800,
-  fontSize: 15,
+  fontSize: 14.5,
   boxShadow: '0 8px 20px rgba(234, 179, 8, 0.28)',
 };
 
@@ -521,21 +533,21 @@ const secondaryBtnStyle = {
   border: '1px solid rgba(52, 211, 153, 0.45)',
   color: '#ecfdf5',
   borderRadius: 12,
-  padding: '12px 20px',
+  padding: '11px 18px',
   fontWeight: 800,
-  fontSize: 15,
+  fontSize: 14.5,
 };
 
 const ghostBtnStyle = {
   display: 'inline-flex',
   alignItems: 'center',
-  gap: 6,
+  gap: 5,
   background: 'rgba(255,255,255,0.08)',
   border: '1px solid rgba(255,255,255,0.14)',
   color: '#f8fafc',
   borderRadius: 10,
-  padding: '8px 12px',
-  fontSize: 13,
+  padding: '7px 11px',
+  fontSize: 12.5,
   fontWeight: 700,
 };
 
@@ -543,7 +555,7 @@ const panelStyle = {
   background: 'rgba(0, 0, 0, 0.28)',
   border: '1px solid rgba(255, 255, 255, 0.09)',
   borderRadius: 16,
-  padding: 16,
+  padding: 14,
 };
 
 const settingRow = {
@@ -558,7 +570,7 @@ const selectStyle = {
   color: '#f8fafc',
   border: '1px solid rgba(255,255,255,0.16)',
   borderRadius: 8,
-  padding: '5px 8px',
+  padding: '4px 8px',
   fontSize: 12.5,
   fontWeight: 600,
 };

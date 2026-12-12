@@ -1,32 +1,56 @@
-// Pure Cabo Game Engine (Official Rules + Configurable Variants)
+// Pure Cabo Game Engine (Real Playing Card Deck, 2-6 Players, Snap-Throw Matching, Music State)
 
-export const CARD_POWERS = {
-  7: 'peek',
-  8: 'peek',
-  9: 'spy',
-  10: 'spy',
-  11: 'swap',
-  12: 'swap',
-};
+export const SUITS = ['♠', '♥', '♦', '♣'];
+export const RANKS = ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K'];
 
-export function getCardPower(value) {
-  return CARD_POWERS[value] ?? null;
+export function isRedSuit(suit) {
+  return suit === '♥' || suit === '♦';
+}
+
+export function getCardValue(rank, suit) {
+  if (rank === 'A') return 0;
+  if (rank === 'J') return 11;
+  if (rank === 'Q') return 12;
+  if (rank === 'K') return isRedSuit(suit) ? -1 : 13;
+  return Number.parseInt(rank, 10);
+}
+
+export function getCardPower(cardOrValue) {
+  const rank = typeof cardOrValue === 'object' && cardOrValue !== null ? cardOrValue.rank : null;
+  const value = typeof cardOrValue === 'object' && cardOrValue !== null ? cardOrValue.value : cardOrValue;
+  if (rank === '7' || rank === '8' || value === 7 || value === 8) return 'peek';
+  if (rank === '9' || rank === '10' || value === 9 || value === 10) return 'spy';
+  if (rank === 'J' || rank === 'Q' || value === 11 || value === 12) return 'swap';
+  return null;
+}
+
+export function formatCardName(card) {
+  if (!card) return '';
+  return `${card.rank}${card.suit}`;
 }
 
 export function createDeck() {
-  const values = [0, 0, 13, 13];
-  for (let v = 1; v <= 12; v++) {
-    values.push(v, v, v, v);
+  const raw = [];
+  for (const suit of SUITS) {
+    for (const rank of RANKS) {
+      raw.push({
+        rank,
+        suit,
+        value: getCardValue(rank, suit),
+      });
+    }
   }
   // Fisher-Yates shuffle
-  for (let i = values.length - 1; i > 0; i--) {
+  for (let i = raw.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
-    [values[i], values[j]] = [values[j], values[i]];
+    [raw[i], raw[j]] = [raw[j], raw[i]];
   }
   // Assign opaque sequential IDs AFTER shuffling so IDs leak zero info
-  return values.map((value, idx) => ({
+  return raw.map((card, idx) => ({
     id: `c_${Date.now().toString(36)}_${idx}`,
-    value,
+    rank: card.rank,
+    suit: card.suit,
+    value: card.value,
   }));
 }
 
@@ -43,16 +67,57 @@ export function generateRoomCode(existingCodes = new Set()) {
   return `${Date.now().toString(36).slice(-5).toUpperCase()}`;
 }
 
+export function parseMusicUrl(rawUrl) {
+  const url = String(rawUrl || '').trim();
+  if (!url) return null;
+
+  // YouTube patterns
+  const ytMatch = url.match(
+    /(?:youtube\.com\/(?:watch\?(?:.*&)?v=|embed\/|shorts\/|live\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/
+  );
+  if (ytMatch) {
+    return {
+      provider: 'youtube',
+      url,
+      embedId: ytMatch[1],
+    };
+  }
+
+  // Spotify patterns
+  const spMatch = url.match(
+    /open\.spotify\.com\/(?:intl-[a-z]+\/)?(track|album|playlist|episode)\/([A-Za-z0-9]+)/
+  );
+  if (spMatch) {
+    return {
+      provider: 'spotify',
+      url,
+      embedId: `${spMatch[1]}/${spMatch[2]}`,
+    };
+  }
+
+  // Direct audio / radio stream URL
+  if (/^https?:\/\/.+/i.test(url)) {
+    return {
+      provider: 'audio',
+      url,
+      embedId: null,
+    };
+  }
+
+  return null;
+}
+
 export function createRoom({ code, hostId, hostName, settings = {} }) {
   return {
     code,
     hostId,
     settings: {
-      maxPlayers: clampInt(settings.maxPlayers ?? 4, 2, 4),
+      maxPlayers: clampInt(settings.maxPlayers ?? 6, 2, 6),
       scoreLimit: settings.scoreLimit === 50 ? 50 : 100,
       caboPenalty: settings.caboPenalty === 5 ? 5 : 10,
       resetOnExact100: settings.resetOnExact100 !== false,
       kamikazeEnabled: settings.kamikazeEnabled !== false,
+      anyoneCanDj: settings.anyoneCanDj !== false,
     },
     players: [
       createPlayer({ id: hostId, name: sanitizeName(hostName), isBot: false }),
@@ -65,14 +130,25 @@ export function createRoom({ code, hostId, hostName, settings = {} }) {
     drawnCard: null,
     caboCallerId: null,
     finalTurnsRemaining: 0,
+    canMatchDiscard: false,
     drawPile: [],
     discardPile: [],
     privateReveal: null,
     publicReveal: null,
     lastAction: null,
-    logs: [],
     roundSummary: null,
-    botMemory: {}, // { [botId]: { [cardId]: value } }
+    botMemory: {},
+    music: {
+      provider: null, // 'youtube' | 'spotify' | 'audio' | null
+      url: '',
+      embedId: null,
+      title: '',
+      djId: null,
+      djName: '',
+      isPlaying: false,
+      positionSec: 0,
+      updatedAt: Date.now(),
+    },
   };
 }
 
@@ -101,16 +177,6 @@ function clampInt(val, min, max) {
   return Math.max(min, Math.min(max, n));
 }
 
-function addLog(room, text, type = 'info') {
-  const entry = {
-    id: `log_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-    text,
-    type,
-    timestamp: Date.now(),
-  };
-  room.logs = [entry, ...room.logs].slice(0, 40);
-}
-
 export function addPlayer(room, { id, name, isBot = false }) {
   const existing = room.players.find((p) => p.id === id);
   if (existing) {
@@ -126,14 +192,13 @@ export function addPlayer(room, { id, name, isBot = false }) {
   }
   const player = createPlayer({ id, name, isBot });
   room.players.push(player);
-  addLog(room, `${player.name} joined the table.`, 'system');
   return { ok: true, player };
 }
 
 export function removePlayer(room, playerId) {
   const idx = room.players.findIndex((p) => p.id === playerId);
   if (idx === -1) return { ok: false };
-  const [removed] = room.players.splice(idx, 1);
+  room.players.splice(idx, 1);
 
   if (room.players.length === 0) {
     return { ok: true, empty: true };
@@ -143,8 +208,6 @@ export function removePlayer(room, playerId) {
     const nextHuman = room.players.find((p) => !p.isBot) || room.players[0];
     room.hostId = nextHuman.id;
   }
-
-  addLog(room, `${removed.name} left the table.`, 'system');
 
   if (room.phase !== 'lobby' && room.players.filter((p) => !p.isBot).length === 0) {
     room.phase = 'lobby';
@@ -166,12 +229,96 @@ export function updateSettings(room, playerId, newSettings) {
   if (room.hostId !== playerId) return { ok: false, error: 'Only host can change settings' };
   if (room.phase !== 'lobby') return { ok: false, error: 'Can only change settings in lobby' };
   room.settings = {
-    maxPlayers: clampInt(newSettings.maxPlayers ?? room.settings.maxPlayers, Math.max(2, room.players.length), 4),
+    maxPlayers: clampInt(newSettings.maxPlayers ?? room.settings.maxPlayers, Math.max(2, room.players.length), 6),
     scoreLimit: newSettings.scoreLimit === 50 ? 50 : 100,
     caboPenalty: newSettings.caboPenalty === 5 ? 5 : 10,
     resetOnExact100: newSettings.resetOnExact100 !== false,
     kamikazeEnabled: newSettings.kamikazeEnabled !== false,
+    anyoneCanDj: newSettings.anyoneCanDj !== false,
   };
+  return { ok: true };
+}
+
+export function setTableMusic(room, playerId, { url, title }) {
+  const player = room.players.find((p) => p.id === playerId);
+  if (!player) return { ok: false, error: 'Player not found' };
+  if (!room.settings.anyoneCanDj && room.hostId !== playerId) {
+    return { ok: false, error: 'Only the host can control table music' };
+  }
+
+  if (!url || !String(url).trim()) {
+    room.music = {
+      provider: null,
+      url: '',
+      embedId: null,
+      title: '',
+      djId: null,
+      djName: '',
+      isPlaying: false,
+      positionSec: 0,
+      updatedAt: Date.now(),
+    };
+    return { ok: true };
+  }
+
+  const parsed = parseMusicUrl(url);
+  if (!parsed) {
+    return { ok: false, error: 'Paste a valid YouTube, Spotify, or direct audio URL' };
+  }
+
+  room.music = {
+    provider: parsed.provider,
+    url: parsed.url,
+    embedId: parsed.embedId,
+    title: String(title || '').trim().slice(0, 60) || (parsed.provider === 'youtube' ? 'YouTube Track' : parsed.provider === 'spotify' ? 'Spotify Track' : 'Table Audio'),
+    djId: player.id,
+    djName: player.name,
+    isPlaying: true,
+    positionSec: 0,
+    updatedAt: Date.now(),
+  };
+  return { ok: true };
+}
+
+export function controlTableMusic(room, playerId, { action, positionSec }) {
+  const player = room.players.find((p) => p.id === playerId);
+  if (!player) return { ok: false, error: 'Player not found' };
+  if (!room.settings.anyoneCanDj && room.hostId !== playerId) {
+    return { ok: false, error: 'Only the host can control table music' };
+  }
+  if (!room.music.provider) return { ok: false, error: 'No track loaded' };
+
+  const now = Date.now();
+  const currentPos = room.music.isPlaying
+    ? room.music.positionSec + Math.max(0, (now - room.music.updatedAt) / 1000)
+    : room.music.positionSec;
+
+  if (action === 'play') {
+    room.music.isPlaying = true;
+    room.music.positionSec = typeof positionSec === 'number' ? Math.max(0, positionSec) : currentPos;
+    room.music.updatedAt = now;
+  } else if (action === 'pause') {
+    room.music.isPlaying = false;
+    room.music.positionSec = typeof positionSec === 'number' ? Math.max(0, positionSec) : currentPos;
+    room.music.updatedAt = now;
+  } else if (action === 'seek' && typeof positionSec === 'number') {
+    room.music.positionSec = Math.max(0, positionSec);
+    room.music.updatedAt = now;
+  } else if (action === 'stop') {
+    room.music = {
+      provider: null,
+      url: '',
+      embedId: null,
+      title: '',
+      djId: null,
+      djName: '',
+      isPlaying: false,
+      positionSec: 0,
+      updatedAt: now,
+    };
+  }
+  room.music.djId = player.id;
+  room.music.djName = player.name;
   return { ok: true };
 }
 
@@ -184,7 +331,6 @@ export function startGame(room, playerId) {
   for (const p of room.players) {
     p.score = 0;
   }
-  room.logs = [];
   startRound(room);
   return { ok: true };
 }
@@ -197,6 +343,7 @@ export function startRound(room) {
   room.drawnCard = null;
   room.caboCallerId = null;
   room.finalTurnsRemaining = 0;
+  room.canMatchDiscard = false;
   room.privateReveal = null;
   room.publicReveal = null;
   room.roundSummary = null;
@@ -212,7 +359,6 @@ export function startRound(room) {
     p.initialPeekIndices = [];
     p.initialPeekDone = p.isBot;
     if (p.isBot) {
-      // Bots remember their first 2 cards
       room.botMemory[p.id] = {
         [p.hand[0].id]: p.hand[0].value,
         [p.hand[1].id]: p.hand[1].value,
@@ -221,14 +367,17 @@ export function startRound(room) {
     }
   }
 
-  // Flip first card to start Discard Pile
   room.discardPile.push(room.drawPile.pop());
-
   room.currentPlayerIndex = room.startingPlayerIndex % room.players.length;
   room.turnStep = 'choose_action';
   room.phase = 'initial_peek';
-
-  addLog(room, `Round ${room.round} started! Each player peeks at 2 of their cards.`, 'round');
+  room.lastAction = {
+    type: 'round_start',
+    playerId: null,
+    playerName: '',
+    summary: `Round ${room.round} started — peek at 2 cards!`,
+    timestamp: Date.now(),
+  };
   checkInitialPeekComplete(room);
 }
 
@@ -266,7 +415,13 @@ function checkInitialPeekComplete(room) {
     room.phase = 'playing';
     room.turnStep = 'choose_action';
     const current = room.players[room.currentPlayerIndex];
-    addLog(room, `Everyone is ready. ${current.name}'s turn!`, 'turn');
+    room.lastAction = {
+      type: 'turn_start',
+      playerId: current.id,
+      playerName: current.name,
+      summary: `${current.name}'s turn!`,
+      timestamp: Date.now(),
+    };
   }
 }
 
@@ -287,7 +442,6 @@ function drawFromPile(room) {
     }
     room.drawPile = recycled;
     room.discardPile = [top];
-    addLog(room, 'Draw pile empty — discard pile reshuffled!', 'system');
   }
   return room.drawPile.pop();
 }
@@ -311,7 +465,7 @@ export function drawDeck(room, playerId) {
     type: 'draw_deck',
     playerId,
     playerName: current.name,
-    summary: `${current.name} drew a card from the deck.`,
+    summary: `${current.name} drew from Deck.`,
     timestamp: Date.now(),
   };
   return { ok: true };
@@ -330,20 +484,18 @@ export function drawDiscardAndSwap(room, playerId, handIndex) {
   const replaced = current.hand[handIndex];
   current.hand[handIndex] = taken;
   room.discardPile.push(replaced);
+  room.canMatchDiscard = true;
 
-  // Update bot memory if any bot tracks its own card
   if (current.isBot && room.botMemory[current.id]) {
     delete room.botMemory[current.id][replaced.id];
     room.botMemory[current.id][taken.id] = taken.value;
   }
 
-  const msg = `${current.name} took ${taken.value} from Discard and swapped it with slot #${handIndex + 1} (discarded ${replaced.value}).`;
-  addLog(room, msg, 'action');
   room.lastAction = {
     type: 'draw_discard',
     playerId,
     playerName: current.name,
-    summary: msg,
+    summary: `${current.name} took ${formatCardName(taken)} & threw ${formatCardName(replaced)}.`,
     timestamp: Date.now(),
   };
 
@@ -362,33 +514,50 @@ export function discardDrawnCard(room, playerId) {
   const card = room.drawnCard;
   room.drawnCard = null;
   room.discardPile.push(card);
+  room.canMatchDiscard = true;
 
-  const power = getCardPower(card.value);
+  const power = getCardPower(card);
   if (power === 'peek') {
     room.turnStep = 'resolve_peek';
-    const msg = `${current.name} discarded ${card.value} — PEEK power activated!`;
-    addLog(room, msg, 'power');
-    room.lastAction = { type: 'power_peek', playerId, playerName: current.name, summary: msg, timestamp: Date.now() };
+    room.lastAction = {
+      type: 'power_peek',
+      playerId,
+      playerName: current.name,
+      summary: `${current.name} threw ${formatCardName(card)} — PEEK!`,
+      timestamp: Date.now(),
+    };
     return { ok: true, power };
   }
   if (power === 'spy') {
     room.turnStep = 'resolve_spy';
-    const msg = `${current.name} discarded ${card.value} — SPY power activated!`;
-    addLog(room, msg, 'power');
-    room.lastAction = { type: 'power_spy', playerId, playerName: current.name, summary: msg, timestamp: Date.now() };
+    room.lastAction = {
+      type: 'power_spy',
+      playerId,
+      playerName: current.name,
+      summary: `${current.name} threw ${formatCardName(card)} — SPY!`,
+      timestamp: Date.now(),
+    };
     return { ok: true, power };
   }
   if (power === 'swap') {
     room.turnStep = 'resolve_swap';
-    const msg = `${current.name} discarded ${card.value} — SWAP power activated!`;
-    addLog(room, msg, 'power');
-    room.lastAction = { type: 'power_swap', playerId, playerName: current.name, summary: msg, timestamp: Date.now() };
+    room.lastAction = {
+      type: 'power_swap',
+      playerId,
+      playerName: current.name,
+      summary: `${current.name} threw ${formatCardName(card)} — SWAP!`,
+      timestamp: Date.now(),
+    };
     return { ok: true, power };
   }
 
-  const msg = `${current.name} discarded ${card.value}.`;
-  addLog(room, msg, 'action');
-  room.lastAction = { type: 'discard_drawn', playerId, playerName: current.name, summary: msg, timestamp: Date.now() };
+  room.lastAction = {
+    type: 'discard_drawn',
+    playerId,
+    playerName: current.name,
+    summary: `${current.name} threw ${formatCardName(card)}.`,
+    timestamp: Date.now(),
+  };
   advanceTurn(room);
   return { ok: true, power: null };
 }
@@ -417,7 +586,6 @@ export function swapDrawnWithHand(room, playerId, handIndices) {
   const allMatch = selectedCards.every((c) => c.value === selectedCards[0].value);
 
   if (allMatch) {
-    // Discard all selected cards, place drawn card at first selected index
     const firstIdx = uniqueIndices[0];
     const newHand = [];
     for (let i = 0; i < current.hand.length; i++) {
@@ -434,42 +602,132 @@ export function swapDrawnWithHand(room, playerId, handIndices) {
         delete room.botMemory[current.id][c.id];
       }
     }
+    room.canMatchDiscard = true;
     if (current.isBot && room.botMemory[current.id]) {
       room.botMemory[current.id][drawn.id] = drawn.value;
     }
 
-    const msg =
-      selectedCards.length > 1
-        ? `${current.name} matched ${selectedCards.length}× "${selectedCards[0].value}" and swapped in a new card!`
-        : `${current.name} swapped a card and discarded ${selectedCards[0].value}.`;
-    addLog(room, msg, selectedCards.length > 1 ? 'power' : 'action');
-    room.lastAction = { type: 'swap_drawn', playerId, playerName: current.name, summary: msg, timestamp: Date.now() };
+    const thrownLabel = selectedCards.map(formatCardName).join(' + ');
+    room.lastAction = {
+      type: 'swap_drawn',
+      playerId,
+      playerName: current.name,
+      summary: `${current.name} swapped & threw ${thrownLabel}.`,
+      timestamp: Date.now(),
+    };
     advanceTurn(room);
     return { ok: true, matched: true };
   } else {
-    // Mismatch penalty: reveal attempted cards briefly, return them face-down, discard drawn card, draw 1 penalty card!
     room.discardPile.push(drawn);
+    room.canMatchDiscard = true;
     const penaltyCard = drawFromPile(room);
     if (penaltyCard) {
       current.hand.push(penaltyCard);
     }
 
-    const vals = selectedCards.map((c) => c.value).join(' & ');
-    const msg = `${current.name} tried to multi-discard (${vals}) — mismatch! +1 penalty card.`;
+    const vals = selectedCards.map(formatCardName).join(' & ');
+    const msg = `${current.name} mismatched (${vals})! +1 penalty card.`;
     room.publicReveal = {
       playerId,
       playerName: current.name,
-      cards: selectedCards.map((c) => ({ cardId: c.id, value: c.value })),
+      cards: selectedCards.map((c) => ({ cardId: c.id, rank: c.rank, suit: c.suit, value: c.value })),
       message: msg,
     };
-    addLog(room, msg, 'penalty');
-    room.lastAction = { type: 'mismatch_penalty', playerId, playerName: current.name, summary: msg, timestamp: Date.now() };
+    room.lastAction = {
+      type: 'mismatch_penalty',
+      playerId,
+      playerName: current.name,
+      summary: msg,
+      timestamp: Date.now(),
+    };
 
     if (!penaltyCard) {
       endRound(room, 'deck_exhausted');
       return { ok: true, matched: false };
     }
     advanceTurn(room);
+    return { ok: true, matched: false };
+  }
+}
+
+/**
+ * Any player (including the one who just threw!) can throw a card from their hand
+ * matching the value of the top card on the Discard Pile.
+ */
+export function throwMatchCard(room, playerId, cardId) {
+  if (room.phase !== 'playing') return { ok: false, error: 'Game is not in playing phase' };
+  if (!room.canMatchDiscard || room.discardPile.length === 0) {
+    return { ok: false, error: 'Wait until a card has been thrown first' };
+  }
+
+  const player = room.players.find((p) => p.id === playerId);
+  if (!player) return { ok: false, error: 'Player not found' };
+
+  const cardIdx = player.hand.findIndex((c) => c.id === cardId);
+  if (cardIdx === -1) return { ok: false, error: 'Card not found in your hand' };
+
+  const card = player.hand[cardIdx];
+  const topDiscard = room.discardPile[room.discardPile.length - 1];
+
+  if (card.value === topDiscard.value) {
+    player.hand.splice(cardIdx, 1);
+    room.discardPile.push(card);
+    room.publicReveal = null;
+
+    if (room.botMemory[playerId]) {
+      delete room.botMemory[playerId][card.id];
+    }
+
+    // Adjust privateReveal index if the player threw one of their own cards while viewing
+    if (room.privateReveal && room.privateReveal.targetPlayerId === playerId) {
+      if (room.privateReveal.cardId === card.id) {
+        room.privateReveal = null;
+        if (room.turnStep === 'viewing_peek') {
+          advanceTurn(room);
+        }
+      } else {
+        const newIdx = player.hand.findIndex((c) => c.id === room.privateReveal.cardId);
+        if (newIdx !== -1) room.privateReveal.cardIndex = newIdx;
+      }
+    }
+
+    room.lastAction = {
+      type: 'snap_match',
+      playerId,
+      playerName: player.name,
+      summary: `${player.name} snapped matching ${formatCardName(card)} onto Discard!`,
+      timestamp: Date.now(),
+    };
+
+    if (player.hand.length === 0) {
+      endRound(room, 'empty_hand');
+      return { ok: true, matched: true, emptyHand: true };
+    }
+    return { ok: true, matched: true };
+  } else {
+    // Mismatch penalty: reveal card briefly + draw 1 penalty card
+    const penaltyCard = drawFromPile(room);
+    if (penaltyCard) {
+      player.hand.push(penaltyCard);
+    }
+    const msg = `${player.name} snapped ${formatCardName(card)} on ${formatCardName(topDiscard)} — mismatch! +1 penalty card.`;
+    room.publicReveal = {
+      playerId,
+      playerName: player.name,
+      cards: [{ cardId: card.id, rank: card.rank, suit: card.suit, value: card.value }],
+      message: msg,
+    };
+    room.lastAction = {
+      type: 'mismatch_penalty',
+      playerId,
+      playerName: player.name,
+      summary: msg,
+      timestamp: Date.now(),
+    };
+
+    if (!penaltyCard) {
+      endRound(room, 'deck_exhausted');
+    }
     return { ok: true, matched: false };
   }
 }
@@ -485,9 +743,13 @@ export function resolvePeek(room, playerId, handIndex) {
   if (current.isBot) {
     room.botMemory[current.id] = room.botMemory[current.id] || {};
     room.botMemory[current.id][card.id] = card.value;
-    const msg = `${current.name} peeked at their card #${handIndex + 1}.`;
-    addLog(room, msg, 'power');
-    room.lastAction = { type: 'resolved_peek', playerId, playerName: current.name, summary: msg, timestamp: Date.now() };
+    room.lastAction = {
+      type: 'resolved_peek',
+      playerId,
+      playerName: current.name,
+      summary: `${current.name} peeked at card #${handIndex + 1}.`,
+      timestamp: Date.now(),
+    };
     advanceTurn(room);
     return { ok: true };
   }
@@ -497,13 +759,19 @@ export function resolvePeek(room, playerId, handIndex) {
     targetPlayerId: playerId,
     cardIndex: handIndex,
     cardId: card.id,
+    rank: card.rank,
+    suit: card.suit,
     value: card.value,
     kind: 'peek',
   };
   room.turnStep = 'viewing_peek';
-  const msg = `${current.name} peeked at their card #${handIndex + 1}.`;
-  addLog(room, msg, 'power');
-  room.lastAction = { type: 'resolved_peek', playerId, playerName: current.name, summary: msg, timestamp: Date.now() };
+  room.lastAction = {
+    type: 'resolved_peek',
+    playerId,
+    playerName: current.name,
+    summary: `${current.name} peeked at card #${handIndex + 1}.`,
+    timestamp: Date.now(),
+  };
   return { ok: true };
 }
 
@@ -522,9 +790,13 @@ export function resolveSpy(room, playerId, targetPlayerId, targetIndex) {
   if (current.isBot) {
     room.botMemory[current.id] = room.botMemory[current.id] || {};
     room.botMemory[current.id][card.id] = card.value;
-    const msg = `${current.name} spied on ${target.name}'s card #${targetIndex + 1}.`;
-    addLog(room, msg, 'power');
-    room.lastAction = { type: 'resolved_spy', playerId, playerName: current.name, summary: msg, timestamp: Date.now() };
+    room.lastAction = {
+      type: 'resolved_spy',
+      playerId,
+      playerName: current.name,
+      summary: `${current.name} spied on ${target.name}'s #${targetIndex + 1}.`,
+      timestamp: Date.now(),
+    };
     advanceTurn(room);
     return { ok: true };
   }
@@ -535,13 +807,19 @@ export function resolveSpy(room, playerId, targetPlayerId, targetIndex) {
     targetPlayerName: target.name,
     cardIndex: targetIndex,
     cardId: card.id,
+    rank: card.rank,
+    suit: card.suit,
     value: card.value,
     kind: 'spy',
   };
   room.turnStep = 'viewing_peek';
-  const msg = `${current.name} spied on ${target.name}'s card #${targetIndex + 1}.`;
-  addLog(room, msg, 'power');
-  room.lastAction = { type: 'resolved_spy', playerId, playerName: current.name, summary: msg, timestamp: Date.now() };
+  room.lastAction = {
+    type: 'resolved_spy',
+    playerId,
+    playerName: current.name,
+    summary: `${current.name} spied on ${target.name}'s #${targetIndex + 1}.`,
+    timestamp: Date.now(),
+  };
   return { ok: true };
 }
 
@@ -573,7 +851,6 @@ export function resolveSwap(room, playerId, myIndex, targetPlayerId, targetIndex
   current.hand[myIndex] = theirCard;
   target.hand[targetIndex] = myCard;
 
-  // Update bot memories: swapped card is unknown unless bot spied it previously
   for (const botId of Object.keys(room.botMemory)) {
     if (botId === current.id) {
       delete room.botMemory[botId][myCard.id];
@@ -583,13 +860,11 @@ export function resolveSwap(room, playerId, myIndex, targetPlayerId, targetIndex
     }
   }
 
-  const msg = `${current.name} swapped their #${myIndex + 1} with ${target.name}'s #${targetIndex + 1} (blindly!).`;
-  addLog(room, msg, 'power');
   room.lastAction = {
     type: 'resolved_swap',
     playerId,
     playerName: current.name,
-    summary: msg,
+    summary: `${current.name} swapped #${myIndex + 1} with ${target.name}'s #${targetIndex + 1}.`,
     timestamp: Date.now(),
   };
 
@@ -608,17 +883,14 @@ export function callCabo(room, playerId) {
   room.caboCallerId = playerId;
   room.finalTurnsRemaining = room.players.length - 1;
 
-  const msg = `${current.name} called CABO! Everyone else gets 1 final turn.`;
-  addLog(room, msg, 'cabo');
   room.lastAction = {
     type: 'call_cabo',
     playerId,
     playerName: current.name,
-    summary: msg,
+    summary: `${current.name} called CABO! Final turns!`,
     timestamp: Date.now(),
   };
 
-  // Cabo caller's turn ends immediately; move to next player WITHOUT decrementing finalTurnsRemaining yet
   room.currentPlayerIndex = (room.currentPlayerIndex + 1) % room.players.length;
   room.turnStep = 'choose_action';
   return { ok: true };
@@ -646,6 +918,7 @@ export function endRound(room, reason = 'cabo') {
   room.drawnCard = null;
   room.privateReveal = null;
   room.publicReveal = null;
+  room.canMatchDiscard = false;
 
   const rawScores = room.players.map((p) => ({
     playerId: p.id,
@@ -701,14 +974,11 @@ export function endRound(room, reason = 'cabo') {
   });
 
   const gameOver = playerResults.some((r) => r.newScore > room.settings.scoreLimit);
-
-  // Determine lowest score for round highlight / game winner
   const sortedByTotal = [...playerResults].sort((a, b) => a.newScore - b.newScore);
   const winners = gameOver
     ? sortedByTotal.filter((r) => r.newScore === sortedByTotal[0].newScore).map((r) => r.playerId)
     : [];
 
-  // Next round starts with the round's lowest hand score player (or next clockwise)
   const lowestRoundPlayer = [...playerResults].sort((a, b) => a.roundPoints - b.roundPoints)[0];
   const nextStarterIdx = room.players.findIndex((p) => p.id === lowestRoundPlayer.playerId);
   room.startingPlayerIndex = nextStarterIdx >= 0 ? nextStarterIdx : (room.startingPlayerIndex + 1) % room.players.length;
@@ -724,17 +994,6 @@ export function endRound(room, reason = 'cabo') {
   };
 
   room.phase = gameOver ? 'game_end' : 'round_end';
-
-  if (kamikazePlayer) {
-    addLog(room, `KAMIKAZE! ${kamikazePlayer.name} held two 12s & two 13s — 0 pts for them, +50 for everyone else!`, 'cabo');
-  } else if (room.caboCallerId) {
-    const callerRes = playerResults.find((r) => r.playerId === room.caboCallerId);
-    if (callerRes?.caboSuccess) {
-      addLog(room, `${callerRes.name} won their CABO call (0 points)!`, 'cabo');
-    } else if (callerRes) {
-      addLog(room, `${callerRes.name}'s CABO failed (+${room.settings.caboPenalty} penalty)!`, 'penalty');
-    }
-  }
 }
 
 export function readyNextRound(room, playerId) {
@@ -757,12 +1016,13 @@ export function playAgain(room, playerId) {
 }
 
 /**
- * Sanitizes room state for a specific player so hidden card values are NEVER leaked.
+ * Sanitizes room state for a specific player so hidden card values/ranks/suits are NEVER leaked.
  */
 export function getClientState(room, viewerId) {
   const revealAll = room.phase === 'round_end' || room.phase === 'game_end';
   const currentPlayer = room.players[room.currentPlayerIndex];
   const isViewerTurn = room.phase === 'playing' && currentPlayer?.id === viewerId;
+  const topDiscard = room.discardPile.length > 0 ? room.discardPile[room.discardPile.length - 1] : null;
 
   return {
     code: room.code,
@@ -775,8 +1035,11 @@ export function getClientState(room, viewerId) {
     turnStep: room.turnStep,
     caboCallerId: room.caboCallerId,
     finalTurnsRemaining: room.finalTurnsRemaining,
+    canMatchDiscard: room.canMatchDiscard,
     drawPileCount: room.drawPile.length,
-    discardTop: room.discardPile.length > 0 ? room.discardPile[room.discardPile.length - 1] : null,
+    discardTop: topDiscard
+      ? { id: topDiscard.id, rank: topDiscard.rank, suit: topDiscard.suit, value: topDiscard.value }
+      : null,
     discardCount: room.discardPile.length,
     drawnCard: isViewerTurn && room.turnStep === 'drawn_decision' ? room.drawnCard : null,
     privateReveal:
@@ -785,8 +1048,8 @@ export function getClientState(room, viewerId) {
         : null,
     publicReveal: room.publicReveal,
     lastAction: room.lastAction,
-    logs: room.logs,
     roundSummary: room.roundSummary,
+    music: room.music,
     players: room.players.map((p) => {
       const isViewer = p.id === viewerId;
       return {
@@ -814,6 +1077,8 @@ export function getClientState(room, viewerId) {
           const showValue = Boolean(revealAll || visibleInitialPeek || visiblePrivatePeek);
           return {
             id: card.id,
+            rank: showValue ? card.rank : null,
+            suit: showValue ? card.suit : null,
             value: showValue ? card.value : null,
             revealed: showValue,
           };

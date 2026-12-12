@@ -8,6 +8,7 @@ import { Server } from 'socket.io';
 import {
   addPlayer,
   callCabo,
+  controlTableMusic,
   createRoom,
   discardDrawnCard,
   dismissPeekReveal,
@@ -23,8 +24,10 @@ import {
   resolvePeek,
   resolveSpy,
   resolveSwap,
+  setTableMusic,
   startGame,
   swapDrawnWithHand,
+  throwMatchCard,
   updateSettings,
 } from './gameEngine.js';
 import { performBotStep } from './botAI.js';
@@ -54,11 +57,18 @@ const io = new Server(httpServer, {
   },
 });
 
-const rooms = new Map(); // code -> room
-const botTimers = new Map(); // code -> timeoutId
-const socketMeta = new Map(); // socket.id -> { roomCode, playerId }
+const rooms = new Map();
+const botTimers = new Map();
+const socketMeta = new Map();
 
-const BOT_NAMES = ['Nova (Bot)', 'Atlas (Bot)', 'Milo (Bot)', 'Vega (Bot)'];
+const BOT_NAMES = [
+  'Nova (Bot)',
+  'Atlas (Bot)',
+  'Milo (Bot)',
+  'Vega (Bot)',
+  'Koda (Bot)',
+  'Lyra (Bot)',
+];
 
 function emitRoomState(room) {
   for (const [sockId, meta] of socketMeta.entries()) {
@@ -113,7 +123,6 @@ function cleanupRoomIfEmpty(room) {
 }
 
 function attachSocketToRoom(socket, room, playerId) {
-  // Leave previous room mapping if any
   const prev = socketMeta.get(socket.id);
   if (prev && prev.roomCode !== room.code) {
     socket.leave(prev.roomCode);
@@ -199,7 +208,6 @@ io.on('connection', (socket) => {
     if (targetPlayerId === meta.playerId) return ack?.({ ok: false, error: 'Cannot kick yourself' });
 
     removePlayer(room, targetPlayerId);
-    // Disconnect kicked human sockets
     for (const [sockId, sMeta] of socketMeta.entries()) {
       if (sMeta.roomCode === room.code && sMeta.playerId === targetPlayerId) {
         io.sockets.sockets.get(sockId)?.emit('room:kicked');
@@ -219,6 +227,27 @@ io.on('connection', (socket) => {
     const res = updateSettings(room, meta.playerId, settings);
     if (!res.ok) return ack?.({ ok: false, error: res.error });
     emitRoomState(room);
+    ack?.({ ok: true });
+  });
+
+  // Synchronized Table Music DJ controls
+  socket.on('music:set', ({ url, title }, ack) => {
+    const meta = socketMeta.get(socket.id);
+    const room = meta && rooms.get(meta.roomCode);
+    if (!room) return ack?.({ ok: false, error: 'Room not found' });
+    const res = setTableMusic(room, meta.playerId, { url, title });
+    if (!res.ok) return ack?.({ ok: false, error: res.error });
+    io.to(room.code).emit('room:music', room.music);
+    ack?.({ ok: true });
+  });
+
+  socket.on('music:control', ({ action, positionSec }, ack) => {
+    const meta = socketMeta.get(socket.id);
+    const room = meta && rooms.get(meta.roomCode);
+    if (!room) return ack?.({ ok: false, error: 'Room not found' });
+    const res = controlTableMusic(room, meta.playerId, { action, positionSec });
+    if (!res.ok) return ack?.({ ok: false, error: res.error });
+    io.to(room.code).emit('room:music', room.music);
     ack?.({ ok: true });
   });
 
@@ -287,6 +316,16 @@ io.on('connection', (socket) => {
     const room = meta && rooms.get(meta.roomCode);
     if (!room) return ack?.({ ok: false, error: 'Room not found' });
     const res = swapDrawnWithHand(room, meta.playerId, handIndices);
+    if (!res.ok) return ack?.({ ok: false, error: res.error });
+    emitRoomState(room);
+    ack?.({ ok: true, matched: res.matched });
+  });
+
+  socket.on('game:throw_match', ({ cardId }, ack) => {
+    const meta = socketMeta.get(socket.id);
+    const room = meta && rooms.get(meta.roomCode);
+    if (!room) return ack?.({ ok: false, error: 'Room not found' });
+    const res = throwMatchCard(room, meta.playerId, cardId);
     if (!res.ok) return ack?.({ ok: false, error: res.error });
     emitRoomState(room);
     ack?.({ ok: true, matched: res.matched });
@@ -389,14 +428,12 @@ io.on('connection', (socket) => {
 
     const player = room.players.find((p) => p.id === meta.playerId);
     if (player) {
-      // Check if player still has another active socket
       const hasOtherSocket = [...socketMeta.values()].some(
         (m) => m.roomCode === room.code && m.playerId === meta.playerId
       );
       if (!hasOtherSocket) {
         player.connected = false;
         emitRoomState(room);
-        // Clean up abandoned rooms after 2 minutes if no humans connected
         setTimeout(() => {
           const r = rooms.get(room.code);
           if (r && r.players.every((p) => p.isBot || !p.connected)) {
